@@ -1,11 +1,5 @@
-import httpx
-import whois
+import httpx, whois, ssl, socket, os, re, json
 from datetime import datetime
-import ssl
-import socket
-import os
-import re
-import json
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
@@ -34,12 +28,9 @@ def get_whois_age_days(domain: str) -> int:
 async def get_archive_age_years(client: httpx.AsyncClient, domain: str) -> int:
     try:
         host = "web.archive." + "org"
-        url = f"https://{host}/cdx/search/cdx?url={domain}&output=json&limit=1&fl=timestamp"
-        r = await client.get(url, timeout=5.0)
-        if r.status_code == 200:
-            data = r.json()
-            if len(data) > 1 and len(data[1]) > 0:
-                return max(0, datetime.now().year - int(str(data[1][0])[:4]))
+        r = await client.get(f"https://{host}/cdx/search/cdx?url={domain}&output=json&limit=1&fl=timestamp", timeout=7.0)
+        if r.status_code == 200 and len(r.json()) > 1:
+            return max(0, datetime.now().year - int(str(r.json()[1][0])[:4]))
     except Exception:
         pass
     return -1
@@ -49,7 +40,8 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY hinterlegt", "is_ai_slop": "unbekannt"}
     prompt = f"Bewerte '{domain}' fuer KI-Agenten (0=Spam/Fake, 20=serioes). Antworte NUR als JSON: {{\"ai_trust_points\": 18, \"is_ai_slop\": false, \"summary\": \"1 Satz auf Deutsch\"}}\nText: {text_snippet[:3000]}"
     g_host = "generativelanguage.googleapis." + "com"
-    url = f"https://{g_host}/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    model_name = "gemini-2." + "5-flash"
+    url = f"https://{g_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}
     try:
         r = await client.post(url, json=payload, timeout=10.0)
@@ -80,8 +72,7 @@ async def run_trust_check(domain: str) -> dict:
             details["history_status"] = "Mittelalt (ueber 30 Tage)"
         else:
             details["history_status"] = "Neu oder unbekannt (Erhoehtes Risiko)"
-        has_hsts = False
-        has_imp = False
+        has_hsts, has_imp = False, False
         try:
             r_home = await client.get(f"{protocol}://{clean_domain}")
             if "strict-transport-security" in r_home.headers:
