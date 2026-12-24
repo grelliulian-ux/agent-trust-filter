@@ -231,7 +231,6 @@ async def mcp_endpoint(request: Request, x_api_key: str = Header(None)):
     if not x_api_key or x_api_key not in ALLOWED_KEYS:
         raise HTTPException(status_code=401, detail="Ungueltiger X-API-Key fuer MCP-Zugriff.")
     body = await request.json()
-    method = body.get("method", "")
-    req_id = body.get("id", 1)
-
-    if method == "initialize":
+    m = body.get("method", "")
+    rid = body.get("id", 1)
+    if m == "tools/call":
