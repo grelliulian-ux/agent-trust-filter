@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 import httpx
 import whois
@@ -9,9 +9,11 @@ import os
 import re
 import json
 
-app = FastAPI(title="Agent-Trust-Filter API", version="2.1 AI")
+app = FastAPI(title="Agent-Trust-Filter Pro", version="3.0 MCP & AI")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+RAW_KEYS = os.getenv("ALLOWED_API_KEYS", "demo-key-2026")
+ALLOWED_KEYS = [k.strip() for k in RAW_KEYS.split(",") if k.strip()]
 
 def check_ssl(domain: str) -> bool:
     try:
@@ -54,7 +56,7 @@ async def get_archive_age_years(client: httpx.AsyncClient, domain: str) -> int:
 
 async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snippet: str) -> dict:
     if not GEMINI_API_KEY:
-        return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY in Railway hinterlegt", "is_ai_slop": "unbekannt"}
+        return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY hinterlegt", "is_ai_slop": "unbekannt"}
     
     prompt = f"""Analysiere diesen Website-Auszug von '{domain}' für einen autonomen KI-Agenten.
 Bewerte:
@@ -84,41 +86,7 @@ Website-Text:
     except Exception as e:
         return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check übersprungen ({str(e)[:40]})"}
 
-@app.get("/", response_class=HTMLResponse)
-def home():
-    return """
-    <html>
-    <head>
-        <title>Agent-Trust-Filter v2.1 AI</title>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-            body { font-family: sans-serif; max-width: 680px; margin: 50px auto; padding: 20px; background: #0f172a; color: #f8fafc; }
-            input { padding: 12px; width: 70%; font-size: 16px; border-radius: 6px; border: none; }
-            button { padding: 12px 20px; font-size: 16px; background: #3b82f6; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
-            pre { background: #1e293b; padding: 15px; border-radius: 8px; overflow-x: auto; margin-top: 20px; font-size: 14px; line-height: 1.5; }
-        </style>
-    </head>
-    <body>
-        <h2>🛡️ Agent-Trust-Filter v2.1 (Tech + Gemini KI)</h2>
-        <p>Echtzeit-Sicherheits- & Anti-AI-Slop-Prüfung für KI-Agenten:</p>
-        <input type="text" id="domainInput" placeholder="z.B. bild.de" value="bild.de">
-        <button onclick="check()">Prüfen</button>
-        <pre id="result">Ergebnis erscheint hier...</pre>
-        <script>
-            async function check() {
-                const d = document.getElementById('domainInput').value;
-                document.getElementById('result').innerText = 'Analysiere ' + d + ' (Technik + Gemini KI-Inhaltsprüfung)...';
-                const res = await fetch('/check?domain=' + encodeURIComponent(d));
-                const data = await res.json();
-                document.getElementById('result').innerText = JSON.stringify(data, null, 2);
-            }
-        </script>
-    </body>
-    </html>
-    """
-
-@app.get("/check")
-async def check_domain(domain: str):
+async def run_trust_check(domain: str) -> dict:
     clean_domain = domain.replace("https://", "").replace("http://", "").split("/")[0].strip().lower()
     score = 0
     details = {}
@@ -129,7 +97,7 @@ async def check_domain(domain: str):
         score += 20
 
     protocol = "https" if has_ssl else "http"
-    headers = {"User-Agent": "AgentTrustFilterBot/2.1"}
+    headers = {"User-Agent": "AgentTrustFilterBot/3.0"}
     clean_text = ""
 
     async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers=headers) as client:
@@ -203,3 +171,68 @@ async def check_domain(domain: str):
         "verdict": verdict,
         "signals": details
     }
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return """
+    <html>
+    <head>
+        <title>Agent-Trust-Filter Pro v3.0</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+            body { font-family: sans-serif; max-width: 720px; margin: 40px auto; padding: 20px; background: #0f172a; color: #f8fafc; }
+            .box { background: #1e293b; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+            input { padding: 12px; width: 68%; font-size: 16px; border-radius: 6px; border: none; }
+            button { padding: 12px 20px; font-size: 16px; background: #3b82f6; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+            pre { background: #020617; padding: 15px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.5; border: 1px solid #334155; }
+            code { color: #38bdf8; }
+        </style>
+    </head>
+    <body>
+        <div class="box">
+            <h2>🛡️ Agent-Trust-Filter Pro v3.0</h2>
+            <p>Echtzeit-Sicherheits-, DACH-Impressums- & Anti-AI-Slop-Prüfung für KI-Agenten:</p>
+            <input type="text" id="domainInput" placeholder="z.B. bild.de" value="bild.de">
+            <button onclick="check()">Live testen</button>
+            <pre id="result">Ergebnis erscheint hier...</pre>
+        </div>
+        <div class="box">
+            <h3>🤖 Für KI-Agenten & Entwickler (API & MCP)</h3>
+            <p><strong>1. REST-API (mit API-Key):</strong><br>
+            <code>GET /api/v1/check?domain=beispiel.de</code> (Header: <code>X-API-Key: DEIN_KEY</code>)</p>
+            <p><strong>2. MCP-Server (Model Context Protocol):</strong><br>
+            Endpoint: <code>POST /mcp</code> (Tool: <code>verify_domain_trust</code>)</p>
+        </div>
+        <script>
+            async function check() {
+                const d = document.getElementById('domainInput').value;
+                document.getElementById('result').innerText = 'Analysiere ' + d + ' (Technik + Gemini 2.5 KI-Inhaltsprüfung)...';
+                const res = await fetch('/demo-check?domain=' + encodeURIComponent(d));
+                const data = await res.json();
+                document.getElementById('result').innerText = JSON.stringify(data, null, 2);
+            }
+        </script>
+    </body>
+    </html>
+    """
+
+@app.get("/demo-check")
+async def demo_check(domain: str):
+    return await run_trust_check(domain)
+
+@app.get("/api/v1/check")
+async def api_check(domain: str, x_api_key: str = Header(None)):
+    if not x_api_key or x_api_key not in ALLOWED_KEYS:
+        raise HTTPException(status_code=401, detail="Ungültiger oder fehlender X-API-Key. Bitte Zugang anfordern.")
+    return await run_trust_check(domain)
+
+@app.post("/mcp")
+async def mcp_endpoint(request: Request, x_api_key: str = Header(None)):
+    if not x_api_key or x_api_key not in ALLOWED_KEYS:
+        raise HTTPException(status_code=401, detail="Ungültiger X-API-Key für MCP-Zugriff.")
+    body = await request.json()
+    method = body.get("method", "")
+    req_id = body.get("id", 1)
+
+    if method == "initialize":
+        return {
