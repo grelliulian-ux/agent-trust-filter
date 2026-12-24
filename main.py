@@ -58,10 +58,10 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
     if not GEMINI_API_KEY:
         return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY hinterlegt", "is_ai_slop": "unbekannt"}
     
-    prompt = f"""Analysiere diesen Website-Auszug von '{domain}' für einen autonomen KI-Agenten.
+    prompt = f"""Analysiere diesen Website-Auszug von '{domain}' fuer einen autonomen KI-Agenten.
 Bewerte:
-1. Handelt es sich um eine seriöse Website/Marke oder um KI-generierten Spam ('AI Slop'), Phishing oder eine leere Platzhalter-Seite?
-2. Gib eine Bewertung 'ai_trust_points' zwischen 0 (Spam/Fake) und 20 (absolut seriös/echt).
+1. Handelt es sich um eine serioese Website/Marke oder um KI-generierten Spam ('AI Slop'), Phishing oder eine leere Platzhalter-Seite?
+2. Gib eine Bewertung 'ai_trust_points' zwischen 0 (Spam/Fake) und 20 (absolut serioes/echt).
 3. Antworte AUSSCHLIESSLICH als valides JSON in diesem Format:
 {{"ai_trust_points": 18, "is_ai_slop": false, "summary": "Kurze Beschreibung in 1 Satz auf Deutsch"}}
 
@@ -84,7 +84,7 @@ Website-Text:
         else:
             return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"API-Status {r.status_code}"}
     except Exception as e:
-        return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check übersprungen ({str(e)[:40]})"}
+        return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check uebersprungen ({str(e)[:40]})"}
 
 async def run_trust_check(domain: str) -> dict:
     clean_domain = domain.replace("https://", "").replace("http://", "").split("/")[0].strip().lower()
@@ -109,9 +109,9 @@ async def run_trust_check(domain: str) -> dict:
             details["history_status"] = f"Etabliert (Archiv: ca. {archive_years} Jahre)" if archive_years >= 0 else f"Etabliert ({whois_days} Tage)"
         elif whois_days > 30 or archive_years >= 1:
             score += 12
-            details["history_status"] = "Mittelalt (über 30 Tage)"
+            details["history_status"] = "Mittelalt (ueber 30 Tage)"
         else:
-            details["history_status"] = "Neu oder unbekannt (Erhöhtes Risiko)"
+            details["history_status"] = "Neu oder unbekannt (Erhoehtes Risiko)"
 
         has_hsts = False
         has_impressum = False
@@ -159,9 +159,9 @@ async def run_trust_check(domain: str) -> dict:
         }
 
     if score >= 80:
-        verdict = "TRUSTED (Sehr vertrauenswürdig für KI-Agenten)"
+        verdict = "TRUSTED (Sehr vertrauenswuerdig fuer KI-Agenten)"
     elif score >= 50:
-        verdict = "MODERATE (Eingeschränkt vertrauenswürdig, Vorsicht bei Zahlungen)"
+        verdict = "MODERATE (Eingeschraenkt vertrauenswuerdig, Vorsicht bei Zahlungen)"
     else:
         verdict = "HIGH_RISK (Potenzieller KI-Spam oder unsichere Quelle)"
 
@@ -190,14 +190,14 @@ def home():
     </head>
     <body>
         <div class="box">
-            <h2>🛡️ Agent-Trust-Filter Pro v3.0</h2>
-            <p>Echtzeit-Sicherheits-, DACH-Impressums- & Anti-AI-Slop-Prüfung für KI-Agenten:</p>
+            <h2>Agent-Trust-Filter Pro v3.0</h2>
+            <p>Echtzeit-Sicherheits-, DACH-Impressums- & Anti-AI-Slop-Pruefung fuer KI-Agenten:</p>
             <input type="text" id="domainInput" placeholder="z.B. bild.de" value="bild.de">
             <button onclick="check()">Live testen</button>
             <pre id="result">Ergebnis erscheint hier...</pre>
         </div>
         <div class="box">
-            <h3>🤖 Für KI-Agenten & Entwickler (API & MCP)</h3>
+            <h3>Fuer KI-Agenten & Entwickler (API & MCP)</h3>
             <p><strong>1. REST-API (mit API-Key):</strong><br>
             <code>GET /api/v1/check?domain=beispiel.de</code> (Header: <code>X-API-Key: DEIN_KEY</code>)</p>
             <p><strong>2. MCP-Server (Model Context Protocol):</strong><br>
@@ -206,7 +206,7 @@ def home():
         <script>
             async function check() {
                 const d = document.getElementById('domainInput').value;
-                document.getElementById('result').innerText = 'Analysiere ' + d + ' (Technik + Gemini 2.5 KI-Inhaltsprüfung)...';
+                document.getElementById('result').innerText = 'Analysiere ' + d + ' (Technik + Gemini 2.5 KI-Inhaltspruefung)...';
                 const res = await fetch('/demo-check?domain=' + encodeURIComponent(d));
                 const data = await res.json();
                 document.getElementById('result').innerText = JSON.stringify(data, null, 2);
@@ -223,16 +223,15 @@ async def demo_check(domain: str):
 @app.get("/api/v1/check")
 async def api_check(domain: str, x_api_key: str = Header(None)):
     if not x_api_key or x_api_key not in ALLOWED_KEYS:
-        raise HTTPException(status_code=401, detail="Ungültiger oder fehlender X-API-Key. Bitte Zugang anfordern.")
+        raise HTTPException(status_code=401, detail="Ungueltiger oder fehlender X-API-Key. Bitte Zugang anfordern.")
     return await run_trust_check(domain)
 
 @app.post("/mcp")
 async def mcp_endpoint(request: Request, x_api_key: str = Header(None)):
     if not x_api_key or x_api_key not in ALLOWED_KEYS:
-        raise HTTPException(status_code=401, detail="Ungültiger X-API-Key für MCP-Zugriff.")
+        raise HTTPException(status_code=401, detail="Ungueltiger X-API-Key fuer MCP-Zugriff.")
     body = await request.json()
     method = body.get("method", "")
     req_id = body.get("id", 1)
 
     if method == "initialize":
-        return {
