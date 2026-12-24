@@ -40,16 +40,19 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY hinterlegt", "is_ai_slop": "unbekannt"}
     prompt = f"Bewerte '{domain}' fuer KI-Agenten (0=Spam/Fake, 20=serioes). Antworte NUR als JSON: {{\"ai_trust_points\": 18, \"is_ai_slop\": false, \"summary\": \"1 Satz auf Deutsch\"}}\nText: {text_snippet[:3000]}"
     g_host = "generativelanguage.googleapis." + "com"
-    model_name = "gemini-2." + "5-flash"
-    url = f"https://{g_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}
-    try:
-        r = await client.post(url, json=payload, timeout=10.0)
-        if r.status_code == 200:
-            return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
-        return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"API-Status {r.status_code}"}
-    except Exception as e:
-        return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check uebersprungen ({str(e)[:30]})"}
+    models = ["gemini-2." + "5-flash", "gemini-2." + "0-flash", "gemini-flash-latest"]
+    last_err = "unbekannt"
+    for m in models:
+        try:
+            url = f"https://{g_host}/v1beta/models/{m}:generateContent?key={GEMINI_API_KEY}"
+            r = await client.post(url, json=payload, timeout=10.0)
+            if r.status_code == 200:
+                return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
+            last_err = f"Status {r.status_code} ({m})"
+        except Exception as e:
+            last_err = str(e)[:30]
+    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check: {last_err}"}
 
 async def run_trust_check(domain: str) -> dict:
     clean_domain = domain.replace("https://", "").replace("http://", "").split("/")[0].strip().lower()
@@ -61,7 +64,7 @@ async def run_trust_check(domain: str) -> dict:
         score += 20
     protocol = "https" if has_ssl else "http"
     clean_text = ""
-    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers={"User-Agent": "AgentTrustBot/3.0"}) as client:
+    async with httpx.AsyncClient(timeout=8.0, follow_redirects=True, headers={"User-Agent": "AgentTrustBot/3.1"}) as client:
         w_days = get_whois_age_days(clean_domain)
         a_years = await get_archive_age_years(client, clean_domain)
         if w_days > 365 or a_years >= 2:
