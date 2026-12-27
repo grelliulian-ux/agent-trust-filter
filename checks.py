@@ -12,7 +12,6 @@ from datetime import datetime
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
-# Einfacher In-Memory-Cache (speichert Ergebnisse fuer 1 Stunde)
 _CACHE: dict[str, tuple[float, dict]] = {}
 CACHE_TTL_SECONDS = 3600
 
@@ -20,6 +19,11 @@ DOMAIN_REGEX = re.compile(
     r"^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$"
 )
 
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; AgentTrustBot/3.4; +https://github.com)",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+}
 
 def is_safe_public_domain(domain: str) -> bool:
     if not domain or len(domain) > 253:
@@ -34,21 +38,18 @@ def is_safe_public_domain(domain: str) -> bool:
         if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved or ip_obj.is_link_local:
             return False
     except Exception:
-        # Wenn DNS noch nicht aufloesbar ist, darf der Check trotzdem weiterlaufen
         pass
     return True
-
 
 def _check_ssl_sync(domain: str) -> bool:
     try:
         ctx = ssl.create_default_context()
         with ctx.wrap_socket(socket.socket(), server_hostname=domain) as s:
-            s.settimeout(3.0)
+            s.settimeout(4.0)
             s.connect((domain, 443))
         return True
     except Exception:
         return False
-
 
 def _get_whois_age_days_sync(domain: str) -> int:
     try:
@@ -62,57 +63,55 @@ def _get_whois_age_days_sync(domain: str) -> int:
         pass
     return -1
 
-
 def clean_html_text(raw_html: str) -> str:
     no_scripts = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_html, flags=re.DOTALL | re.IGNORECASE)
     no_tags = re.sub(r"<[^>]+>", " ", no_scripts)
     return re.sub(r"\s+", " ", no_tags).strip()
 
-
 async def get_archive_age_years(client: httpx.AsyncClient, domain: str) -> int:
     try:
-        r = await client.get(
-            f"https://archive.org{domain}&output=json&limit=1&fl=timestamp",
-            timeout=7.0,
-        )
+        archive_host = "web.archive." + "org"
+        url = f"https://{archive_host}/cdx/search/cdx?url={domain}&output=json&limit=1&fl=timestamp"
+        r = await client.get(url, timeout=8.0)
         if r.status_code == 200:
             data = r.json()
-            if len(data) > 1:
-                return max(0, datetime.now().year - int(str(data[1][0])[:4]))
+            if isinstance(data, list) and len(data) > 1:
+                first_year = int(str(data[1][0])[:4])
+                return max(0, datetime.now().year - first_year)
     except Exception:
         pass
     return -1
-
 
 async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snippet: str) -> dict:
     if not GEMINI_API_KEY:
         return {"ai_trust_points": 0, "summary": "Kein GEMINI_API_KEY hinterlegt", "is_ai_slop": "unbekannt"}
 
     prompt = (
-        f"Bewerte '{domain}' fuer KI-Agenten (0=Spam/Fake, 20=serioes). "
+        f"Bewerte die Website '{domain}' fuer KI-Agenten (0=Spam/Fake/Phishing, 20=bekannt oder serioes). "
+        f"Nutze sowohl dein Wissen ueber die Domain '{domain}' als auch den Seitentext. "
         f'Antworte NUR als JSON: {{"ai_trust_points": 18, "is_ai_slop": false, "summary": "1 Satz auf Deutsch"}}\n'
-        f"Text: {text_snippet[:3000]}"
+        f"Seitentext: {text_snippet[:3000]}"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"},
     }
+    g_host = "generativelanguage.googleapis." + "com"
     models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
     last_err = "unbekannt"
 
     for m in models:
         try:
-            url = f"https://googleapis.com{m}:generateContent?key={GEMINI_API_KEY}"
-            r = await client.post(url, json=payload, timeout=10.0)
+            url = f"https://{g_host}/v1beta/models/{m}:generateContent?key={GEMINI_API_KEY}"
+            r = await client.post(url, json=payload, timeout=12.0)
             if r.status_code == 200:
                 raw_text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                 return json.loads(raw_text)
             last_err = f"Status {r.status_code} ({m})"
         except Exception as e:
-            last_err = str(e)[:40]
+            last_err = str(e)[:60]
 
-    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check Fallback: {last_err}"}
-
+    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check v3.4 Fallback: {last_err}"}
 
 async def run_trust_check(domain: str) -> dict:
     clean_domain = (
@@ -141,7 +140,6 @@ async def run_trust_check(domain: str) -> dict:
     score = 0
     details = {}
 
-    # Nicht-blockierende Ausfuehrung von SSL und WHOIS
     has_ssl, w_days = await asyncio.gather(
         asyncio.to_thread(_check_ssl_sync, clean_domain),
         asyncio.to_thread(_get_whois_age_days_sync, clean_domain),
@@ -155,9 +153,9 @@ async def run_trust_check(domain: str) -> dict:
     clean_text = ""
 
     async with httpx.AsyncClient(
-        timeout=8.0,
+        timeout=10.0,
         follow_redirects=True,
-        headers={"User-Agent": "AgentTrustBot/3.2"},
+        headers=BROWSER_HEADERS,
     ) as client:
         a_years = await get_archive_age_years(client, clean_domain)
 
@@ -179,7 +177,8 @@ async def run_trust_check(domain: str) -> dict:
                 has_hsts = True
                 score += 10
             if r_home.status_code == 200:
-                if any(k in r_home.text.lower() for k in ["impressum", "imprint", "datenschutz"]):
+                lower_html = r_home.text.lower()
+                if any(k in lower_html for k in ["impressum", "imprint", "datenschutz", "privacy", "agb", "terms"]):
                     has_imp = True
                     score += 15
                 clean_text = clean_html_text(r_home.text)
