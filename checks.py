@@ -97,7 +97,7 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         "generationConfig": {"responseMimeType": "application/json"},
     }
     g_host = "generativelanguage.googleapis." + "com"
-    models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
+    models = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"]
     last_err = "unbekannt"
 
     for m in models:
@@ -111,7 +111,26 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         except Exception as e:
             last_err = str(e)[:60]
 
-    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check v3.5 Fallback: {last_err}"}
+    # Auto-Fallback: Verfuegbare Modelle direkt vom API-Key abfragen
+    try:
+        list_url = f"https://{g_host}/v1beta/models?key={GEMINI_API_KEY}"
+        lr = await client.get(list_url, timeout=8.0)
+        if lr.status_code == 200:
+            for item in lr.json().get("models", []):
+                if "generateContent" in item.get("supportedGenerationMethods", []):
+                    model_name = item["name"].replace("models/", "")
+                    r = await client.post(
+                        f"https://{g_host}/v1beta/models/{model_name}:generateContent?key={GEMINI_API_KEY}",
+                        json=payload,
+                        timeout=12.0,
+                    )
+                    if r.status_code == 200:
+                        raw_text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        return json.loads(raw_text)
+    except Exception:
+        pass
+
+    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check v3.6 Fallback: {last_err}"}
 
 async def run_trust_check(domain: str) -> dict:
     clean_domain = (
@@ -207,8 +226,6 @@ async def run_trust_check(domain: str) -> dict:
         ai_points = max(0, min(20, int(ai_res.get("ai_trust_points", 0))))
         score += ai_points
 
-        # Wenn der HTML-Abruf durch Bot-Schutz blockiert wurde, aber Archiv (>5 Jahre) und KI die Domain als hochserioes einstufen,
-        # wird das fehlende Impressum im HTML nicht als Spam gewertet.
         if not has_imp and a_years >= 5 and ai_points >= 17:
             score += 15
             details["legal_imprint_found"] = "ueber Reputation verifiziert (Bot-Schutz auf Startseite)"
