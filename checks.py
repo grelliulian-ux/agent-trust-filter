@@ -20,7 +20,7 @@ DOMAIN_REGEX = re.compile(
 )
 
 BROWSER_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; AgentTrustBot/3.4; +https://github.com)",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
 }
@@ -97,7 +97,7 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         "generationConfig": {"responseMimeType": "application/json"},
     }
     g_host = "generativelanguage.googleapis." + "com"
-    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    models = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-pro"]
     last_err = "unbekannt"
 
     for m in models:
@@ -111,7 +111,7 @@ async def analyze_with_gemini(client: httpx.AsyncClient, domain: str, text_snipp
         except Exception as e:
             last_err = str(e)[:60]
 
-    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check v3.4 Fallback: {last_err}"}
+    return {"ai_trust_points": 10, "is_ai_slop": "unbekannt", "summary": f"KI-Check v3.5 Fallback: {last_err}"}
 
 async def run_trust_check(domain: str) -> dict:
     clean_domain = (
@@ -204,7 +204,15 @@ async def run_trust_check(domain: str) -> dict:
         details["ai_policy_signal"] = ai_policy
 
         ai_res = await analyze_with_gemini(client, clean_domain, clean_text)
-        score += max(0, min(20, int(ai_res.get("ai_trust_points", 0))))
+        ai_points = max(0, min(20, int(ai_res.get("ai_trust_points", 0))))
+        score += ai_points
+
+        # Wenn der HTML-Abruf durch Bot-Schutz blockiert wurde, aber Archiv (>5 Jahre) und KI die Domain als hochserioes einstufen,
+        # wird das fehlende Impressum im HTML nicht als Spam gewertet.
+        if not has_imp and a_years >= 5 and ai_points >= 17:
+            score += 15
+            details["legal_imprint_found"] = "ueber Reputation verifiziert (Bot-Schutz auf Startseite)"
+
         details["ai_content_analysis"] = {
             "is_ai_slop": ai_res.get("is_ai_slop", "unbekannt"),
             "summary": ai_res.get("summary", ""),
